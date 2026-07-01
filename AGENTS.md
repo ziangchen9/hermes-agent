@@ -762,3 +762,44 @@ not the specific names.
 
 Reviewers should reject new change-detector tests; authors should convert
 them into invariants before re-requesting review.
+
+---
+
+## Cursor Cloud specific instructions
+
+These notes are for Cloud Agents running in a VM where the startup/update script
+(`uv venv .venv --python 3.11` + `uv pip install -e ".[all,dev]"` + `pytest-split`/`pip`)
+has already run. They cover non-obvious caveats only — standard commands live in
+this file (Testing / Dev sections), `scripts/run_tests.sh`, and `pyproject.toml`.
+
+- **Environment layout.** The venv is `.venv` (Python 3.11, created with `uv`).
+  Activate with `source .venv/bin/activate`, or invoke tools directly
+  (`.venv/bin/hermes`, `.venv/bin/python`). `uv` lives at `~/.local/bin/uv`
+  (not always on `PATH` in non-interactive shells — use the absolute path).
+- **`uv` venvs have no `pip` by default.** `scripts/run_tests.sh` self-installs
+  `pytest-split` via `python -m pip`, which fails on a bare `uv` venv. The update
+  script pre-installs both `pip` and `pytest-split` so the wrapper works; if you
+  recreate the venv manually, re-add them (`uv pip install pip "pytest-split>=0.9,<1"`).
+- **Full suite health.** `scripts/run_tests.sh` runs ~18k tests in ~6 min and
+  passes ~18000+. A small number (~25) fail in this container and are NOT code
+  regressions: they depend on host features absent here (systemd/`loginctl`,
+  WSL detection, audio devices via `sounddevice`), or are parallel-ordering /
+  log-capture flakes (they pass when run in isolation), or are change-detector
+  tests on the model catalog. Verify a suspect failure in isolation before
+  treating it as real.
+- **No LLM provider key by default.** The agent needs an OpenAI-compatible
+  endpoint to complete a turn. For real usage, set a provider key (e.g.
+  `OPENROUTER_API_KEY` / `NOUS_API_KEY`) in `~/.hermes/.env` or the environment
+  and configure via `hermes setup` / `hermes model`. To exercise the full agent
+  loop offline, point Hermes at a local OpenAI-compatible mock: provider
+  `lmstudio` defaults to `http://127.0.0.1:1234/v1` (override base URL with
+  `LM_BASE_URL`, key with a dummy `LM_API_KEY`).
+- **One-shot / non-interactive runs.** `hermes chat -q "<prompt>"` runs a single
+  turn; add `-Q` for quiet programmatic output and `--yolo` to bypass the
+  interactive tool-approval prompt (required when a terminal-tool call happens
+  without a TTY). Example used for smoke-testing:
+  `LM_API_KEY=sk-mock hermes chat --provider lmstudio -m mock-model --yolo -q "..."`.
+- **Lint/type tooling is opt-in.** `ruff` (`[tool.ruff] exclude = ["*"]`) and
+  `ty` (`[tool.ty.src] exclude = ["**"]`) are intentionally configured to check
+  nothing by default, so both report success with "No Python files found". CI
+  (`.github/workflows/tests.yml`) runs pytest only, not lint.
